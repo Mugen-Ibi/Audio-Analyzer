@@ -14,6 +14,39 @@ pub struct Alignment {
     pub window_frames: usize,
 }
 
+/// Search both ends and overlap by at least half a window. Every frame
+/// matters: a click used to test latency can be just one sample wide.
+/// Rank by AC energy on both sides, matching the DC removal before the FFT.
+fn strongest_window(frames: &[Frame], n: usize) -> usize {
+    let last = frames.len() - n;
+    if last == 0 {
+        return 0;
+    }
+    let steps = last.div_ceil(n / 2);
+    let (mut best, mut energy) = (0, 0.);
+    for i in 0..=steps {
+        let start = (i as u64 * last as u64 / steps as u64) as usize;
+        // Center on the first pair to reduce cancellation for large DC offsets.
+        let origin = frames[start].map(f64::from);
+        let mut sum = [0.; 2];
+        let mut squares = [0.; 2];
+        for sample in &frames[start..start + n] {
+            for ch in 0..2 {
+                let x = f64::from(sample[ch]) - origin[ch];
+                sum[ch] += x;
+                squares[ch] += x * x;
+            }
+        }
+        let ac = |ch: usize| (squares[ch] - sum[ch] * sum[ch] / n as f64).max(0.);
+        let score = ac(0) * ac(1);
+        if score > energy {
+            energy = score;
+            best = start;
+        }
+    }
+    best
+}
+
 /// Linear cross-correlation, restricted to ±50 ms or a quarter window.
 /// Search a high-energy excerpt. Reject periodic / ambiguous maxima instead
 /// of presenting a spurious delay. The result is an estimate, never a clock.
@@ -22,24 +55,7 @@ pub fn estimate(format: Format, frames: &[Frame], offset: usize) -> Option<Align
         return None;
     }
     let n = frames.len().min(65536);
-    let last = frames.len() - n;
-    let windows = last.div_ceil(n / 2).max(1);
-    let mut best = 0;
-    let mut energy = 0.;
-    // A sparse pass avoids an additional full-rate scan on long shows.
-    for i in 0..=windows {
-        let start = (i as u64 * last as u64 / windows as u64) as usize;
-        let mut sums = [0.; 2];
-        for sample in frames[start..start + n].iter().step_by(11) {
-            for ch in 0..2 {
-                sums[ch] += f64::from(sample[ch]).powi(2);
-            }
-        }
-        if sums[0] * sums[1] > energy {
-            energy = sums[0] * sums[1];
-            best = start;
-        }
-    }
+    let best = strongest_window(frames, n);
     let source = &frames[best..best + n];
     let size = (2 * n).next_power_of_two();
     let mut planner = RealFftPlanner::new();

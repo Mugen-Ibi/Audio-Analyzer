@@ -142,6 +142,31 @@ fn estimate_both_signs_and_inverted_polarity() {
 }
 
 #[test]
+fn a_late_impulse_pair_has_the_same_delay_in_a_full_track_and_a_selection() {
+    let format = Format::new(48000, true).unwrap();
+    let mut frames = vec![[0.; 2]; 240_000];
+    frames[144_000][0] = 0.75;
+    frames[144_156][1] = 0.5;
+    for range in [0..frames.len(), 129_600..158_400] {
+        let found = estimate(format, &frames[range.clone()], range.start).unwrap();
+        assert_eq!(found.lag_frames, 156);
+        assert!(found.strength > 0.99);
+        assert!(found.window_start <= 144_000);
+        assert!(found.window_start + found.window_frames > 144_156);
+    }
+
+    // The last partial hop must still be searched. A constant offset in
+    // both channels should not win over a much smaller final transient.
+    frames.fill([0.25, -0.5]);
+    frames[239_981][0] += 0.0625;
+    frames[239_900][1] -= 0.0625;
+    let found = estimate(format, &frames, 0).unwrap();
+    assert_eq!(found.lag_frames, -81);
+    assert!(found.strength < -0.99);
+    assert_eq!(found.window_start + found.window_frames, frames.len());
+}
+
+#[test]
 fn absolute_timestamps_survive_region_measurement() {
     let clip = Demo::Faults.render();
     let rate = clip.format().rate() as usize;
