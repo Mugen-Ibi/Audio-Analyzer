@@ -1,0 +1,7 @@
+# Optional portable distribution profile. Host build tools keep their
+# normal runtime, while the two Windows executables link the CRT statically.
+[build]
+target = "x86_64-pc-windows-msvc"
+
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

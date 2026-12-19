@@ -1,100 +1,72 @@
-# Pro Audio Analyzer
+# Sonde
 
-Rustで実装された、同期2チャンネル入力対応のリアルタイム・オーディオアナライザーです。現在は同一入力ストリーム上のReference/Measurement信号を解析し、スペクトラム、H1伝達関数、位相、コヒーレンスを表示できます。
+**音源の気になる箇所を見つけ、その前後を聴いて、数値で比較するためのオーディオアナライザー。**
 
-## 設計
+ファイルをドロップすると、波形・周波数・ラウドネス・位相相関を一緒に確認できます。過大なサンプル、モノ合成時の減衰、音の途切れの候補から該当区間へ移動できます。ライブ入力の直近30秒も同じ画面で調べられます。
 
-要件から3案を比較し、**解析コア・入力アダプター・実行制御・UIを分離する構成**を採用しました。比較表、依存方向、所有権、容量・失敗時の契約は [ARCHITECTURE.md](ARCHITECTURE.md) に記載しています。
+![Sondeのスペクトラム画面。上から左右の周波数特性、帯域の時間変化、全体の波形。右にレベルと相関、周波数ピーク](docs/images/spectrum.png)
 
-- `capture` / `dsp` / `model`: デバイスとGUIに依存しない入力・解析コア。
-- `source` / `audio`: 入力ポートとCPALアダプター。別の入力実装も同じ解析経路に接続できます。
-- `pipeline`: 入力セッションとDSPワーカーの組立・終了。
-- `controller`: 接続・停止を専用スレッドで処理し、状態と結果受信端をUIへ渡します。
-- `ui`: 最新の解析結果と接続状態を表示します。
+[操作ガイド](docs/GUIDE.md) · [測定値の読み方](docs/MEASUREMENTS.md) · [設計](docs/ARCHITECTURE.md) · [検証記録](docs/VALIDATION.md) · [ライセンス](docs/LICENSES.md)
 
-音声コールバック→DSP→UIのデータ経路は、容量制限されたロックフリーSPSCリングバッファ2本です。制御スレッドは解析データを中継しません。コールバックはヒープ確保・ロック・待機を行わず、FFT作業領域も初期化時に確保して再利用します。
+## 起動する
 
-入力キューが満杯の場合は2チャンネルを含むブロック全体を破棄し、欠落を計数します。入力切替時に破棄した未完成ブロックも加算します。表示キューが満杯の場合は最新の未送信結果を1個保持し、空きができたら再送します。入力切替前の結果は世代番号で除外します。
+**Windows x64 配布版**　[mainのCI](https://github.com/Mugen-Ibi/Audio-Analyzer/actions/workflows/ci.yml?query=branch%3Amain) から成功した実行を開き、Artifacts の `Sonde-Windows-x64` をダウンロードします。ZIPを展開して `sonde.exe` を起動してください。数値だけが必要なら同梱の `sonde-cli.exe` を使えます。ActionsのダウンロードにはGitHubへのサインインが必要で、配布物の保持期間は30日です。実行ファイルは未署名です。
 
-接続ごとにキューと統計を作り直し、停止時は入力を停止してからDSPを終了します。入力が使えなくても画面は起動し、接続失敗の理由を確認して「接続 / 再試行」できます。「停止」は接続処理中のキャンセルにも使えます。ドライバー内部の呼び出し自体は強制中断できません。
+**ソースから**　Rust 1.95以上とネイティブのビルド環境を使用します。WindowsではMSVCのC++ビルドツールとWindows SDKが必要です。ASIO SDKやFFmpegを別途用意する必要はありません。
 
-## 現在の機能
-
-- WindowsでASIOを優先し、利用できない場合はWASAPIへフォールバック
-- 開始後2秒以内に解析窓1個分のデータが届かない入力バックエンドもフォールバック対象
-- デバイスのサンプリングレートと入力チャンネル数を自動取得
-- 任意のReference/Measurement入力チャンネル割り当て
-- モノラル入力またはReference無効時のスペクトラム専用モード
-- 2048ポイントFFT、50%オーバーラップ、Hann窓の振幅補正
-- Measurementスペクトラム（dBFS）
-- H1伝達関数、位相、コヒーレンス
-- 真の対数周波数表示
-- 入力欠落、ストリームエラー、表示結果欠落の監視
-- ストリームとDSPワーカーの明示的な終了処理
-- 非同期接続、失敗理由の表示、停止・再接続、起動途中のキャンセル
-
-## 同期保証の範囲
-
-ReferenceとMeasurementは、**同一デバイスの同一入力ストリーム**に含まれるチャンネルである必要があります。別デバイス間、または独立した入力・出力ストリーム間のクロック同期やドリフト補正は未対応です。
-
-WASAPIフォールバックはCPALの共有モードを使用します。WASAPI Exclusiveやビットパーフェクト入力を保証する実装ではありません。
-
-## ビルド
-
-Rust Edition 2024を使用します。WindowsでASIOを有効にしているため、Visual Studio C++ Build ToolsとLLVM/Clangが必要です。
-
-```powershell
-cargo run --release
+```sh
+git clone --branch main https://github.com/Mugen-Ibi/Audio-Analyzer.git
+cd Audio-Analyzer
+cargo run --release --locked
 ```
 
-`asio-sys` は初回ビルド時にSteinberg ASIO SDKを `%TEMP%\asio_sdk` へキャッシュします。以前の取得が中断されるなどして空のキャッシュだけが残ると、`asiodrivers.h: No such file or directory` でビルドが失敗します。次の確認が `False` の場合はキャッシュを退避してから再実行してください。SDKは次回ビルド時に公式配布元から再取得されます。
+Ubuntuのデスクトップ向け依存パッケージとポータブル版のビルド手順は[開発ガイド](docs/ARCHITECTURE.md#ビルド)にあります。
 
-```powershell
-Test-Path "$env:TEMP\asio_sdk\host\asiodrivers.h"
-Rename-Item "$env:TEMP\asio_sdk" "asio_sdk.invalid"
-cargo build --release --locked
+## 最初の1分
+
+1. 起動時の **Nightfall** は内蔵曲です。音声は自動再生されません。画面下の波形をドラッグすると、選んだ区間だけを再測定します。
+2. `B` を押して比較基準を固定します。別の区間をドラッグすると、スペクトラムの破線が前の区間を示します。グラフにカーソルを合わせると周波数ごとの差が出ます。
+3. 左上の音源名をクリックし **Signal Check** を開きます。右下の「検出箇所　3 件」から確認したい行を選ぶと、前後200 msを含めて拡大します。試聴する場合は音量を確認し、`Home` で区間の先頭へ移動して `Space` を押します。
+4. **Studio Monitor** では左右差を測定できます。伝達関数画面で `+156 samples` を確認し、「位相の遅延補正」で表示を切り替えてください。
+
+## 使い分け
+
+| 調べたいこと | 操作 |
+| --- | --- |
+| 特定の帯域が強くなる箇所 | `1` スペクトラムでピークを選び、`2` スペクトログラムで時刻を確認 |
+| 左右の広がり、モノ再生時の減衰 | `3` ステレオで波形位置を移動し、M/S表示と局所相関を確認 |
+| 信号経路の周波数応答と遅延 | 同一ストリームのLを基準、Rを測定に割り当て、`4` 伝達関数で確認 |
+| 楽曲の音量変化 | `5` ラウドネスで400 ms・3秒の推移と積分値を確認 |
+| 厳密な区間の比較 | `T` で時間またはフレームを指定。`Ctrl+E` でJSON・CSV・PNGに保存 |
+| 機器の入力 | 「ライブ入力」で機器と入力番号を指定し「測定を開始」。終了時は「停止して解析」または「破棄して戻る」 |
+
+対応する主な形式はPCM / Float WAV、AIFF、FLAC、MP3、Ogg Vorbis、M4AのAAC・ALAC、PCM CAFです。8〜384 kHzで1本または2本のチャンネルを測定します。1音源の上限は67,108,864フレームです。48 kHzで約23分18秒、96 kHzで約11分39秒に相当します。
+
+Windows x64ではASIOと標準入力、再生デバイスのループバックを選べます。実機で確認できた経路はMOTU M SeriesのASIOです。今回の検証環境ではWASAPI入力・ループバックとRealtek ASIOの初期化に失敗しました。[接続時の確認方法](docs/GUIDE.md#ライブ入力)を参照してください。
+
+## CLIと画像出力
+
+```sh
+# 外部ファイルを使わずに遅延を測る
+cargo run --release --locked --no-default-features --bin sonde-cli -- --demo response
+
+# 4チャンネル音源の3・4番を2秒から8秒まで測り、再利用できるレポートを保存
+sonde-cli mix.wav --channels 3,4 --from 2 --to 8 --fft 8192 -o take.json
+
+# 同じ条件の全周波数ビンをCSVに保存
+sonde-cli mix.wav --channels 3,4 --from 2 --to 8 --fft 8192 -o bins.csv
+
+# ウィンドウを開かずにグラフと測定値をPNGに保存
+sonde mix.wav --channels 3,4 --from 2 --to 8 --view spectrogram --snapshot take.png
 ```
 
-`asio_sdk.invalid` がすでに存在する場合は、別の退避名を指定してください。LLVMを標準以外の場所へインストールした場合は、あわせて `LIBCLANG_PATH` をLLVMの `bin` ディレクトリへ設定します。
+PowerShellで展開先の実行ファイルを使うときは `.\sonde-cli.exe` / `.\sonde.exe` と指定し、チャンネルは `--channels "3,4"` のように渡してください。オプション、出力の各列、PNGの扱いは[操作ガイド](docs/GUIDE.md#数値と画像の書き出し)にまとめています。
 
-ASIO SDKを利用しないWindows GUI（WASAPI）:
+## データの扱い
 
-```powershell
-cargo run --release --locked --no-default-features --features desktop
-```
+- 測定はローカルで完結します。アカウント登録、ネットワーク通信、テレメトリーはありません。
+- 起動時にマイクを開きません。ライブ音声をスピーカーへ直接流すこともありません。保持した音声はメモリ上でのみ扱います。
+- 保存は新しいファイルに限定します。JSONとCSVには元のパスや音声サンプルを含めません。**PNGには画面上の音源名や比較基準名が写ります。**
+- 検出結果は確認の手がかりです。演出による無音や逆相が候補に含まれることがあります。
 
-解析・キャプチャ・実行制御だけを検証（オーディオデバイス、GUI、ASIO SDK不要）:
-
-```powershell
-cargo test --locked --no-default-features
-```
-
-デフォルトfeatureは `desktop + asio` です。`audio-device` はCPALのみ、`desktop` はCPALとGUI、`asio` はASIOを追加します。SDKを明示する場合は `CPAL_ASIO_DIR` をSDKの `common` / `host` があるディレクトリへ設定してください。
-
-検証コマンド:
-
-```powershell
-cargo fmt --check
-cargo test
-cargo test --release --locked
-cargo clippy --all-targets --all-features -- -D warnings
-```
-
-入力デバイスを使用する任意の結合テスト（音声ファイルは保存しません）:
-
-```powershell
-cargo test --locked --test live_audio -- --ignored --nocapture
-```
-
-このテストは制御スレッドでの接続、入力受信、Reference無効化・復元、停止・再接続、終了処理を確認します。通常のテストとCIでは実行しません。デバイスが利用できなければ失敗し、バックエンド別の理由を表示します。
-
-再設計の検証結果とASIO SDKの環境設定は [ARCHITECTURE.md](ARCHITECTURE.md)、以前のレビュー記録は [REVIEW_PLAN.md](REVIEW_PLAN.md) を参照してください。
-
-## 今後の機能拡張・実機検証
-
-- 実機による48/96/192kHz動作検証と性能計測
-- デバイス・サンプルレート・バッファサイズ選択UI
-- 音響遅延の推定と位相アンラップ
-- 平均方法とFFTサイズの設定
-- ASIO入出力を利用したリファレンス信号生成
-- 別デバイス対応に必要なタイムスタンプ処理とドリフト補正
+本体はRustで実装し、[MITライセンス](LICENSE)で提供しています。フォントと依存ライブラリには[各配布元の条件](docs/LICENSES.md)が適用されます。

@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.ttf binary
+*.png binary
+docs/THIRD_PARTY_WINDOWS.txt linguist-generated=true

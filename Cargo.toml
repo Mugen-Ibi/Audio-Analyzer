@@ -1,35 +1,68 @@
 [package]
 name = "audio_analyzer"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+description = "Sonde — a local audio inspection workbench for files and live inputs"
+repository = "https://github.com/Mugen-Ibi/Audio-Analyzer"
+default-run = "sonde"
 
 [features]
-default = ["desktop", "asio"]
-audio-device = ["dep:cpal"]
-asio = ["audio-device", "cpal/asio"]
-desktop = ["audio-device", "dep:eframe", "dep:egui_plot"]
+default = ["desktop"]
+devices = ["dep:cpal", "dep:maolan-asio", "dep:rtrb"]
+desktop = ["devices", "dep:eframe", "dep:lucide-icons", "dep:rfd", "dep:png", "dep:winresource"]
 
 [[bin]]
-name = "audio_analyzer"
+name = "sonde"
 path = "src/main.rs"
 required-features = ["desktop"]
 
-[[test]]
-name = "live_audio"
-required-features = ["audio-device"]
+[[bin]]
+name = "sonde-cli"
+path = "src/bin/sonde-cli.rs"
+
+[[example]]
+name = "inputs"
+required-features = ["devices"]
 
 [dependencies]
-# オーディオI/O。WindowsのWASAPIおよびASIOをサポート
-cpal = { version = "0.18.1", optional = true }
+clap = { version = "4.5", features = ["derive"] }
+cpal = { version = "0.18.2", optional = true }
+ebur128 = "0.1.11"
+eframe = { version = "0.38.1", optional = true, default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "system_fonts", "wayland", "x11"] }
+lucide-icons = { version = "1.94", optional = true }
+png = { version = "0.18", optional = true }
+realfft = "3.5.1"
+rfd = { version = "0.18", optional = true }
+rtrb = { version = "0.4", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+symphonia = { version = "0.6.1", default-features = false, features = ["opt-simd", "pcm", "wav", "aiff", "flac", "mp3", "ogg", "vorbis", "isomp4", "aac", "alac", "caf"] }
+tempfile = "3"
+thiserror = "2"
 
-# 高速フーリエ変換
-rustfft = "6.4.1"
+[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+maolan-asio = { version = "0.0.1", optional = true }
 
-# ロックフリー・リングバッファ
-ringbuf = "0.5.0"
+[target.'cfg(windows)'.build-dependencies]
+winresource = { version = "0.1.34", default-features = false, optional = true }
+png = { version = "0.18", optional = true }
 
-# Immediate Mode GUIフレームワーク
-eframe = { version = "0.30.0", optional = true }
+[dev-dependencies]
+allocation-counter = "0.8.1"
+hound = "3.5"
 
-# egui用のプロットライブラリ
-egui_plot = { version = "0.30.0", optional = true }
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "debuginfo"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
