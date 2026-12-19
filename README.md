@@ -1,5 +1,7 @@
 # Sonde
 
+**[Windows x64版をダウンロード（v0.2.0 正式版・ZIP）](https://github.com/Mugen-Ibi/Audio-Analyzer/releases/download/v0.2.0/Sonde-0.2.0-Windows-x64.zip)**　[リリースノート](https://github.com/Mugen-Ibi/Audio-Analyzer/releases/tag/v0.2.0) · [SHA-256](https://github.com/Mugen-Ibi/Audio-Analyzer/releases/download/v0.2.0/Sonde-0.2.0-Windows-x64.zip.sha256)
+
 **音源の気になる箇所を見つけ、その前後を聴いて、数値で比較するためのオーディオアナライザー。**
 
 ファイルをドロップすると、波形・周波数・ラウドネス・位相相関を一緒に確認できます。過大なサンプル、モノ合成時の減衰、音の途切れの候補から該当区間へ移動できます。ライブ入力の直近30秒も同じ画面で調べられます。
@@ -10,7 +12,7 @@
 
 ## 起動する
 
-**Windows x64 配布版**　[mainのCI](https://github.com/Mugen-Ibi/Audio-Analyzer/actions/workflows/ci.yml?query=branch%3Amain) から成功した実行を開き、Artifacts の `Sonde-Windows-x64` をダウンロードします。ZIPを展開して `sonde.exe` を起動してください。数値だけが必要なら同梱の `sonde-cli.exe` を使えます。ActionsのダウンロードにはGitHubへのサインインが必要で、配布物の保持期間は30日です。実行ファイルは未署名です。
+**Windows x64 配布版**　上のリンクからZIPをダウンロードし、すべて展開して `sonde.exe` を起動してください。数値だけが必要なら同梱の `sonde-cli.exe` を使えます。インストールやGitHubへのサインインは不要です。実行ファイルは未署名です。
 
 **ソースから**　Rust 1.95以上とネイティブのビルド環境を使用します。WindowsではMSVCのC++ビルドツールとWindows SDKが必要です。ASIO SDKやFFmpegを別途用意する必要はありません。
 
