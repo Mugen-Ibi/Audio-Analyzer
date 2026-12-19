@@ -446,3 +446,72 @@ fn scope_correlation_tracks_the_cursor_while_integrated_values_stay_fixed() {
     assert!(h.labels.iter().any(|(t, _)| t == "表示区間の相関   —"));
     assert_eq!(overall, h.app.data().unwrap().reading().levels.correlation);
 }
+
+#[test]
+fn pending_png_finishes_before_close_and_keeps_the_window_on_failure() {
+    use eframe::App;
+    let mut h = Harness::new(true);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("測定.png");
+    let run = |h: &mut Harness, mut input: RawInput| {
+        input.screen_rect = Some(h.screen);
+        h.app.raw_input_hook(&h.ctx, &mut input);
+        let mut out = h.ctx.run_ui(input, |ui| {
+            h.app.poll(ui.ctx());
+            h.app.render(ui);
+        });
+        out.textures_delta.clear();
+        out.viewport_output
+            .remove(&egui::ViewportId::ROOT)
+            .unwrap()
+            .commands
+    };
+    // A drop while the dialog is settling must not replace the source
+    // in the PNG. A second save encounters the first file as a collision.
+    for collision in [false, true] {
+        h.app.request_png = Some(path.clone());
+        h.app.settled = 0;
+        let mut input = RawInput::default();
+        input
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .events
+            .push(egui::ViewportEvent::Close);
+        input
+            .dropped_files
+            .push(Arc::new(DropFixture(path.clone())));
+        let mut commands = run(&mut h, input);
+        assert!(commands.contains(&ViewportCommand::CancelClose));
+        assert!(h.app.job.is_none());
+        for _ in 0..3 {
+            if h.app.request_png.is_none() {
+                break;
+            }
+            commands.extend(run(&mut h, RawInput::default()));
+        }
+        let callback = commands
+            .into_iter()
+            .find_map(|cmd| match cmd {
+                ViewportCommand::Screenshot(cb) => Some(cb),
+                _ => None,
+            })
+            .expect("a capture was requested");
+        let before = std::fs::read(&path).ok();
+        callback.complete(Arc::new(ColorImage::filled([12, 7], style::MINT)));
+        let mut closed = false;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while h.app.export.is_some() {
+            assert!(Instant::now() < deadline);
+            closed |= run(&mut h, RawInput::default()).contains(&ViewportCommand::Close);
+            std::thread::yield_now();
+        }
+        assert_eq!(closed, !collision);
+        assert_eq!(h.app.notice.as_ref().unwrap().error, collision);
+        let after = std::fs::read(&path).unwrap();
+        assert!(after.starts_with(b"\x89PNG\r\n\x1a\n"));
+        if collision {
+            assert_eq!(after, before.unwrap());
+        }
+    }
+}

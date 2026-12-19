@@ -206,6 +206,7 @@ struct Studio {
     check_all: bool,
     notice: Option<Notice>,
     export: Option<Task<String>>,
+    close_after_export: bool,
     settled: usize,
     request_png: Option<PathBuf>,
 }
@@ -232,6 +233,7 @@ impl Studio {
             check_all: false,
             notice: None,
             export: None,
+            close_after_export: false,
             settled: 0,
             request_png: None,
         }
@@ -398,13 +400,7 @@ impl Studio {
                 }
             }
         }
-        if let Some(result) = self.export.as_mut().and_then(Task::poll) {
-            self.export = None;
-            match result {
-                Ok(name) => self.notify(format!("{name} を保存しました"), false),
-                Err(e) => self.notify(format!("保存できませんでした　{e}"), true),
-            }
-        }
+        self.poll_export(ctx);
         self.devices.poll(ctx);
         if self.session.is_some()
             || self.audition.is_some()
@@ -547,6 +543,26 @@ impl Studio {
 }
 
 impl eframe::App for Studio {
+    fn raw_input_hook(&mut self, _: &Context, input: &mut egui::RawInput) {
+        // During the two settling frames a dropped file or a queued shortcut
+        // must not change the source or open another dialog in the PNG.
+        // Keep releases so no keys or buttons remain held after the capture.
+        if self.request_png.is_some() {
+            use egui::Event;
+            input.dropped_files.clear();
+            input.hovered_files.clear();
+            input.events.retain(|event| {
+                matches!(
+                    event,
+                    Event::Key { pressed: false, .. }
+                        | Event::PointerButton { pressed: false, .. }
+                        | Event::WindowFocused(_)
+                )
+            });
+            input.events.push(Event::PointerGone);
+        }
+    }
+
     fn logic(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         self.poll(ctx);
     }
@@ -579,6 +595,33 @@ fn png_file(image: &ColorImage, path: &std::path::Path) -> Result<()> {
 }
 
 impl Studio {
+    fn poll_export(&mut self, ctx: &Context) {
+        // Keep painting while the capture is pending, even if the user
+        // immediately minimizes the window. Never block the UI on file I/O.
+        if self.request_png.is_some() {
+            ctx.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
+        }
+        if (self.request_png.is_some() || self.export.is_some())
+            && ctx.input(|i| i.viewport().close_requested())
+        {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.close_after_export = true;
+        }
+        if let Some(result) = self.export.as_mut().and_then(Task::poll) {
+            self.export = None;
+            let close = std::mem::take(&mut self.close_after_export);
+            match result {
+                Ok(name) => {
+                    self.notify(format!("{name} を保存しました"), false);
+                    if close {
+                        ctx.send_viewport_cmd(ViewportCommand::Close);
+                    }
+                }
+                Err(e) => self.notify(format!("保存できませんでした　{e}"), true),
+            }
+        }
+    }
+
     fn finish_frame(&mut self, ctx: &Context) {
         if self.request_png.is_some() && self.dialog.is_none() && self.job.is_none() {
             self.settled += 1;
@@ -608,7 +651,10 @@ impl Studio {
                             }),
                         ));
                     }
-                    Err(e) => self.notify(e.to_string(), true),
+                    Err(e) => {
+                        self.close_after_export = false;
+                        self.notify(e.to_string(), true);
+                    }
                 }
             }
         }
